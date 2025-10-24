@@ -82,9 +82,28 @@ namespace UnBox3D.Views
             settings.ShowDialog();
         }
 
+
         private void Open_Click(object? sender, RoutedEventArgs e)
         {
-            WpfMessageBox.Show("Open existing… (wire to your import/open flow).", "UnBox3D");
+            var dlg = new OpenExistingWindow { Owner = this };
+            if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.ImportedFilePath))
+                return;
+
+            var main = _services.GetRequiredService<MainWindow>();
+            var glHost = _services.GetService<IGLControlHost>();
+            var logger = _services.GetService<ILogger>();
+            var blender = _services.GetService<IBlenderInstaller>();
+            if (glHost != null && logger != null && blender != null)
+            {
+                main.Initialize(glHost, logger, blender);
+            }
+
+            // Hand off the chosen file to MainWindow
+            main.OpenFromPath(dlg.ImportedFilePath!); 
+
+            Application.Current.MainWindow = main;
+            main.Show();
+            Close();
         }
 
         private void Help_Click(object? sender, RoutedEventArgs e)

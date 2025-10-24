@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using System.IO;
 using Control = System.Windows.Forms.Control;
 using UnBox3D.Rendering;
 using UnBox3D.Rendering.OpenGL;
@@ -19,6 +20,7 @@ namespace UnBox3D.Views
         private IBlenderInstaller _blenderInstaller;
         private IGLControlHost? _controlHost;
         private ILogger? _logger;
+        private string? _pendingOpenPath;
 
         public MainWindow()
         {
@@ -74,6 +76,56 @@ namespace UnBox3D.Views
                 _logger?.Error($"Error initializing OpenGL: {ex.Message}");
                 System.Windows.MessageBox.Show($"Error initializing OpenGL: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 Close();
+            }
+        }
+        public void OpenFromPath(string path)
+        {
+            if (!IsLoaded)
+            {
+                _pendingOpenPath = path;
+                Loaded -= MainWindow_Loaded_OpenPending;
+                Loaded += MainWindow_Loaded_OpenPending;
+                return;
+            }
+            DoOpen(path);
+        }
+
+
+        private void MainWindow_Loaded_OpenPending(object? sender, RoutedEventArgs e)
+        {
+            Loaded -= MainWindow_Loaded_OpenPending;
+            if (!string.IsNullOrWhiteSpace(_pendingOpenPath))
+            {
+                DoOpen(_pendingOpenPath);
+                _pendingOpenPath = null;
+            }
+        }
+
+        private void DoOpen(string path)
+        {
+            try
+            {
+                var ext = Path.GetExtension(path).ToLowerInvariant();
+
+                if (ext == ".ub3d")
+                {
+                    // TODO: open a saved UnBox3D project
+                    // e.g., _projectService.Open(path);
+                }
+                else
+                {
+                    // TODO: import a 3D model into the scene/viewer
+                    // e.g., _modelImporter.Import(path);
+                }
+
+                // Temporary visual confirmation
+                this.Title = $"UnBox3D — {Path.GetFileName(path)}";
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show(this,
+                    $"Failed to open '{Path.GetFileName(path)}':\n{ex.Message}",
+                    "UnBox3D", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 

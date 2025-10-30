@@ -1,6 +1,7 @@
 ﻿using System;
 using System.IO;
 using System.Windows;
+using System.Linq;
 using IOPath = System.IO.Path;          // avoid clash with Shapes.Path
 // no using System.Windows.Forms;
 
@@ -22,9 +23,8 @@ namespace UnBox3D.Views
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
                 Title = "Select project or model",
-                DefaultExt = ".ub3d",
+                DefaultExt = "3D Models",
                 Filter =
-                    "UnBox3D Project (*.ub3d)|*.ub3d|" +
                     "3D Models (*.obj;*.fbx;*.stl;*.glb;*.gltf)|*.obj;*.fbx;*.stl;*.glb;*.gltf|" +
                     "All files (*.*)|*.*",
                 CheckFileExists = true,
@@ -48,32 +48,15 @@ namespace UnBox3D.Views
         {
             if (string.IsNullOrWhiteSpace(_pickedPath) || !File.Exists(_pickedPath))
             {
-                System.Windows.MessageBox.Show(this,
-                    "Please choose a valid file first.",
-                    "UnBox3D", MessageBoxButton.OK, MessageBoxImage.Information);
+                System.Windows.MessageBox.Show(this, "Please choose a valid file first.",
+                                "UnBox3D", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
-            try
-            {
-                var projectsDir = IOPath.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                    "UnBox3D", "Projects");
-                Directory.CreateDirectory(projectsDir);
+            ImportedFilePath = _pickedPath;
 
-                var destPath = IOPath.Combine(projectsDir, IOPath.GetFileName(_pickedPath));
-                File.Copy(_pickedPath, destPath, overwrite: true);
-                
-                ImportedFilePath = destPath;
-                DialogResult = true;
-                Close();
-            }
-            catch (Exception ex)
-            {
-                System.Windows.MessageBox.Show(this,
-                    $"Failed to import file:\n{ex.Message}",
-                    "UnBox3D", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            DialogResult = true;
+            Close();
         }
 
         private void Cancel_Click(object sender, RoutedEventArgs e)

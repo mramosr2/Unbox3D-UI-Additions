@@ -7,11 +7,11 @@ using System.Windows;
 using System.Windows.Input;
 using System.IO;
 using Control = System.Windows.Forms.Control;
-using UnBox3D.Rendering;
 using UnBox3D.Rendering.OpenGL;
 using UnBox3D.Utils;
+using UnBox3D.ViewModels;
 using TextBox = System.Windows.Controls.TextBox;
-using UnBox3D;
+using Application = System.Windows.Application;
 
 namespace UnBox3D.Views
 {
@@ -22,19 +22,56 @@ namespace UnBox3D.Views
         private ILogger? _logger;
         private string? _pendingOpenPath;
 
+        private MainViewModel VM => DataContext as MainViewModel;
+
         public MainWindow()
         {
             InitializeComponent();
+
+            // Ensure DataContext from DI so ICommand bindings resolve.
+            try
+            {
+                DataContext ??= App.Services.GetRequiredService<MainViewModel>();
+            }
+            catch
+            {
+                Loaded += (_, __) =>
+                {
+                    if (DataContext == null)
+                        DataContext = App.Services.GetRequiredService<MainViewModel>();
+                };
+            }
+
             Loaded += MainWindow_Loaded;
             Closed += MainWindow_Closed;
         }
 
-        private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+        public void Initialize(IGLControlHost controlHost, ILogger logger, IBlenderInstaller blenderInstaller)
+        {
+            // Keep your field assignments
+            _controlHost = controlHost ?? throw new ArgumentNullException(nameof(controlHost));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _blenderInstaller = blenderInstaller ?? throw new ArgumentNullException(nameof(blenderInstaller));
+
+            try
+            {
+                var m = VM?.GetType().GetMethod("Initialize");
+                if (m != null && VM != null)
+                    m.Invoke(VM, new object[] { controlHost, logger, blenderInstaller });
+            }
+            catch
+            {
+                // optional: _logger?.Warn("VM.Initialize reflection failed");
+            }
+        }
+
+        private async void MainWindow_Loaded(object? sender, RoutedEventArgs e)
         {
             try
             {
                 _logger?.Info("MainWindow loaded. Initializing OpenGL...");
 
+                // Show progress for Blender install
                 var loadingWindow = new LoadingWindow
                 {
                     StatusHint = "Installing Blender...",
@@ -60,8 +97,9 @@ namespace UnBox3D.Views
 
                 loadingWindow.Close();
 
-                if (_controlHost != null)
+                if (_controlHost is not null)
                 {
+                    // Requires a WindowsFormsHost named 'openGLHost' in the XAML
                     openGLHost.Child = (Control)_controlHost;
                     _logger?.Info("GLControlHost successfully attached to WindowsFormsHost.");
                     StartUpdateLoop();
@@ -76,56 +114,6 @@ namespace UnBox3D.Views
                 _logger?.Error($"Error initializing OpenGL: {ex.Message}");
                 System.Windows.MessageBox.Show($"Error initializing OpenGL: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 Close();
-            }
-        }
-        public void OpenFromPath(string path)
-        {
-            if (!IsLoaded)
-            {
-                _pendingOpenPath = path;
-                Loaded -= MainWindow_Loaded_OpenPending;
-                Loaded += MainWindow_Loaded_OpenPending;
-                return;
-            }
-            DoOpen(path);
-        }
-
-
-        private void MainWindow_Loaded_OpenPending(object? sender, RoutedEventArgs e)
-        {
-            Loaded -= MainWindow_Loaded_OpenPending;
-            if (!string.IsNullOrWhiteSpace(_pendingOpenPath))
-            {
-                DoOpen(_pendingOpenPath);
-                _pendingOpenPath = null;
-            }
-        }
-
-        private void DoOpen(string path)
-        {
-            try
-            {
-                var ext = Path.GetExtension(path).ToLowerInvariant();
-
-                if (ext == ".ub3d")
-                {
-                    // TODO: open a saved UnBox3D project
-                    // e.g., _projectService.Open(path);
-                }
-                else
-                {
-                    // TODO: import a 3D model into the scene/viewer
-                    // e.g., _modelImporter.Import(path);
-                }
-
-                // Temporary visual confirmation
-                this.Title = $"UnBox3D — {Path.GetFileName(path)}";
-            }
-            catch (Exception ex)
-            {
-                System.Windows.MessageBox.Show(this,
-                    $"Failed to open '{Path.GetFileName(path)}':\n{ex.Message}",
-                    "UnBox3D", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -144,21 +132,121 @@ namespace UnBox3D.Views
             }
         }
 
-        public void Initialize(IGLControlHost controlHost, ILogger logger, IBlenderInstaller blenderInstaller)
-        {
-            _controlHost = controlHost ?? throw new ArgumentNullException(nameof(controlHost));
-            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-            _blenderInstaller = blenderInstaller ?? throw new ArgumentNullException(nameof(blenderInstaller));
-        }
-
         private async void StartUpdateLoop()
         {
             var sw = new Stopwatch();
             while (IsLoaded)
             {
                 _controlHost?.Render();
-                await Task.Delay(16);
+                await Task.Delay(16); // ~60 FPS
             }
+        }
+
+        public void OpenFromPath(string path)
+        {
+            if (!IsLoaded)
+            {
+                _pendingOpenPath = path;
+                Loaded -= MainWindow_Loaded_OpenPending;
+                Loaded += MainWindow_Loaded_OpenPending;
+                return;
+            }
+            DoOpen(path);
+        }
+
+        private void MainWindow_Loaded_OpenPending(object? sender, RoutedEventArgs e)
+        {
+            Loaded -= MainWindow_Loaded_OpenPending;
+            if (!string.IsNullOrWhiteSpace(_pendingOpenPath))
+            {
+                DoOpen(_pendingOpenPath);
+                _pendingOpenPath = null;
+            }
+        }
+
+        private void DoOpen(string path)
+        {
+            try
+            {
+                var vm = VM;
+                var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+
+                if (vm != null)
+                {
+                    // Project open
+                    if (ext == ".ub3d")
+                    {
+                        var openProj = vm.GetType().GetMethod("ImportModelFromPath");
+                        if (openProj != null)
+                        {
+                            openProj.Invoke(vm, new object[] { path });
+                        }
+                        else
+                        {
+                            // No project-open method available
+                            _logger?.Warn("ImportModelFromPath not found on MainViewModel.");
+                        }
+                    }
+                    else
+                    {
+                        // Model import — REQUIRE a path-based method; do NOT execute the command here
+                        var importMethod = vm.GetType().GetMethod("ImportModelFromPath");
+                        if (importMethod != null)
+                        {
+                            importMethod.Invoke(vm, new object[] { path });
+                        }
+                        else
+                        {
+                            // If you reach here, the VM doesn’t expose a path-based import yet.
+                            _logger?.Warn("ImportModelFromPath not found on MainViewModel; cannot import without popping a dialog.");
+                            System.Windows.MessageBox.Show(this,
+                                "This build doesn’t support path-based import yet. Ask your team to add MainViewModel.ImportModelFromPath(string).",
+                                "UnBox3D", MessageBoxButton.OK, MessageBoxImage.Information);
+                            return;
+                        }
+                    }
+
+                    // Optional: reframe camera if the VM exposes it
+                    vm.GetType().GetMethod("FrameScene")?.Invoke(vm, null);
+                }
+
+                this.Title = $"UnBox3D — {System.IO.Path.GetFileName(path)}";
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show(this,
+                    $"Failed to open '{System.IO.Path.GetFileName(path)}':\n{ex.Message}",
+                    "UnBox3D", MessageBoxButton.OK, MessageBoxImage.Error);
+                _logger?.Error($"Open failed: {ex}");
+            }
+        }
+
+        private void ImportModel_Click(object sender, RoutedEventArgs e)
+        {
+            if (VM?.ImportObjModelCommand is ICommand cmd && cmd.CanExecute(null))
+                cmd.Execute(null);
+        }
+
+        private void ExportModel_Click(object sender, RoutedEventArgs e)
+        {
+            if (VM?.ExportModelCommand is ICommand cmd && cmd.CanExecute(null))
+                cmd.Execute(null);
+        }
+
+        private void Exit_Click(object sender, RoutedEventArgs e)
+        {
+            var prop = VM?.GetType().GetProperty("ExitCommand");
+            if (prop?.GetValue(VM) is ICommand cmd && cmd.CanExecute(null))
+                cmd.Execute(null);
+            else
+                Application.Current.Shutdown();
+        }
+
+        private void Settings_Click(object sender, RoutedEventArgs e)
+        {
+            var settings = ActivatorUtilities.CreateInstance<SettingsWindow>(App.Services);
+            settings.Owner = this;
+            settings.ShowDialog();
         }
 
         private void NumericTextBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
@@ -213,7 +301,7 @@ namespace UnBox3D.Views
             }
         }
 
-        private bool IsValidDecimalInput(string input)
+        private static bool IsValidDecimalInput(string input)
         {
             if (string.IsNullOrEmpty(input))
                 return false;
@@ -282,26 +370,14 @@ namespace UnBox3D.Views
             }
         }
 
-        private void MeshThreshold_ValueChanged(object sender, EventArgs e)
-        { 
-            if (sender is System.Windows.Controls.Slider slider)
-            {
-                Debug.WriteLine(slider.Value);
-                if (DataContext is ViewModels.MainViewModel vm)
-                {
-                    vm.SmallMeshThreshold = (float)slider.Value;
-                    vm.ApplyMeshThreshold();
-                }
-            }
-        }
-
-        // Settings menu item click (use DI)
-        private void Settings_Click(object sender, RoutedEventArgs e)
+        // Keep teammate's signature so it matches XAML event hookup
+        private void MeshThreshold_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            // Always create a fresh instance, regardless of DI lifetime.
-            var settings = ActivatorUtilities.CreateInstance<SettingsWindow>(App.Services);
-            settings.Owner = this;
-            settings.ShowDialog();
+            if (VM != null)
+            {
+                var prop = VM.GetType().GetProperty("MeshThreshold");
+                if (prop != null && prop.CanWrite) prop.SetValue(VM, e.NewValue);
+            }
         }
     }
 }

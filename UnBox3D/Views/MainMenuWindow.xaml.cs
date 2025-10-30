@@ -85,25 +85,27 @@ namespace UnBox3D.Views
 
         private void Open_Click(object? sender, RoutedEventArgs e)
         {
-            var dlg = new OpenExistingWindow { Owner = this };
-            if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.ImportedFilePath))
-                return;
-
-            var main = _services.GetRequiredService<MainWindow>();
-            var glHost = _services.GetService<IGLControlHost>();
-            var logger = _services.GetService<ILogger>();
-            var blender = _services.GetService<IBlenderInstaller>();
-            if (glHost != null && logger != null && blender != null)
+            var picker = new OpenExistingWindow { Owner = this };
+            if (picker.ShowDialog() == true && !string.IsNullOrWhiteSpace(picker.ImportedFilePath))
             {
-                main.Initialize(glHost, logger, blender);
+                var main = Application.Current.Windows.OfType<MainWindow>().FirstOrDefault()
+                           ?? App.Services.GetRequiredService<MainWindow>();
+
+                var glHost = App.Services.GetService<IGLControlHost>();
+                var logger = App.Services.GetService<ILogger>();
+                var blender = App.Services.GetService<IBlenderInstaller>();
+                if (glHost != null && logger != null && blender != null)
+                    main.Initialize(glHost, logger, blender);
+
+                if (!main.IsVisible) main.Show();
+                main.Activate();
+
+                // Pass the path directly
+                main.OpenFromPath(picker.ImportedFilePath);
+
+                Close();
             }
 
-            // Hand off the chosen file to MainWindow
-            main.OpenFromPath(dlg.ImportedFilePath!); 
-
-            Application.Current.MainWindow = main;
-            main.Show();
-            Close();
         }
 
         private void Help_Click(object? sender, RoutedEventArgs e)
